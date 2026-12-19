@@ -71,8 +71,8 @@ async function getOne(supplierId, sellerOrderId) {
 async function updateStatus(supplierId, sellerOrderId, current, next) {
   const result = await pool.query(`
     UPDATE seller_orders so
-    SET status = $4,
-        processing_at = CASE WHEN $4 = 'PROCESSING' THEN CURRENT_TIMESTAMP ELSE so.processing_at END
+    SET status = $4::varchar,
+        processing_at = CASE WHEN $4::varchar = 'PROCESSING' THEN CURRENT_TIMESTAMP ELSE so.processing_at END
     FROM payments p
     WHERE so.supplier_id = $1
       AND so.seller_order_id = $2
