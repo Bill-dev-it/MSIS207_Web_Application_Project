@@ -55,9 +55,9 @@ All application paths below are relative to `/api/v1` unless noted otherwise (ro
 | **Supplier** | `DELETE` | `/supplier/listings/:listingId` | Approved Supplier + CSRF | Soft-delete/hide an owned listing |
 | **Supplier** | `GET` | `/supplier/inventory` | Approved Supplier | Read owned inventory levels |
 | **Supplier** | `PATCH` | `/supplier/inventory/:listingId` | Approved Supplier + CSRF | Update stock quantity |
-| **Supplier** | `GET` | `/supplier/orders` | Approved Supplier | List supplier-scoped `seller_orders` |
-| **Supplier** | `GET` | `/supplier/orders/:sellerOrderId` | Approved Supplier | Read supplier order detail and payment status |
-| **Supplier** | `PATCH` | `/supplier/orders/:sellerOrderId/status` | Approved Supplier + CSRF | Advance fulfillment status (requires linked payment `SUCCEEDED`) |
+| **Supplier** | `GET` | `/supplier/orders` | Approved Supplier | List supplier-scoped `seller_orders` with shipment metadata |
+| **Supplier** | `GET` | `/supplier/orders/:sellerOrderId` | Approved Supplier | Read supplier order detail, shipment record, and payment status |
+| **Supplier** | `PATCH` | `/supplier/orders/:sellerOrderId/status` | Approved Supplier + CSRF | Advance fulfillment status and atomically create/update `shipments` (requires linked payment `SUCCEEDED`) |
 | **Buyer Cart** | `GET` | `/cart` | Buyer | Read the authenticated user's cart |
 | **Buyer Cart** | `POST` | `/cart/items` | Buyer + CSRF | Add an available active listing (`listing_id`, `quantity`) |
 | **Buyer Cart** | `PUT` | `/cart/items/:cartItemId` | Buyer + CSRF | Update an owned cart item quantity |
@@ -69,7 +69,7 @@ All application paths below are relative to `/api/v1` unless noted otherwise (ro
 | **Buyer Checkout** | `GET` | `/checkout/company` | Buyer | Read the authenticated Buyer company profile |
 | **Buyer Checkout** | `POST` | `/checkout/orders` | Buyer + CSRF | Place an idempotent order (`SIMULATION` or `BANK_TRANSFER`) |
 | **Buyer Orders** | `GET` | `/orders` | Buyer | Search and filter company orders |
-| **Buyer Orders** | `GET` | `/orders/:orderId` | Buyer | Read company-scoped order details and payment state |
+| **Buyer Orders** | `GET` | `/orders/:orderId` | Buyer | Read company-scoped order details, per-supplier shipment records, and payment state |
 | **Buyer Orders** | `GET` | `/orders/:orderId/confirmation` | Buyer | Read company-scoped order confirmation |
 | **Buyer Dashboard** | `GET` | `/dashboard/summary` | Buyer | Read company engine, order, wishlist, and critical alert summary |
 | **Buyer Dashboard** | `GET` | `/dashboard/engine-health` | Buyer | Read company engines and latest stored predictions |
@@ -100,7 +100,7 @@ All application paths below are relative to `/api/v1` unless noted otherwise (ro
 `POST /api/v1/checkout/orders` accepts company-owned address IDs, a delivery estimate ID, a client `checkout_key`, and `payment_method` (`"SIMULATION"` or `"BANK_TRANSFER"`). In a single PostgreSQL transaction, Express rechecks active listings and approved suppliers, locks and decrements `seller_listings.stock_quantity`, inserts `orders`, per-supplier `seller_orders`, `order_items`, and `payments`, and clears the Buyer's cart:
 - **`SIMULATION`:** Records `status = 'SUCCEEDED'` with `paid_at` immediately (development/demo only).
 - **`BANK_TRANSFER`:** Records `status = 'PENDING'` with `paid_at = NULL`, using `orders.order_number` as the transfer reference. Authorized `ADMIN` users reconcile payments via `POST /api/v1/admin/payments/:orderId/confirm` or cancel them (restoring reserved stock once) via `POST /api/v1/admin/payments/:orderId/cancel`.
-- **Fulfillment Gating:** Supplier transitions (`CONFIRMED -> PROCESSING -> SHIPPED -> DELIVERED`) require linked payment `status = 'SUCCEEDED'`.
+- **Fulfillment & Shipment Gating (`PATCH /api/v1/supplier/orders/:sellerOrderId/status`):** Supplier transitions (`CONFIRMED -> PROCESSING -> SHIPPED -> DELIVERED`) require linked payment `status = 'SUCCEEDED'`. Transitioning `PROCESSING -> SHIPPED` requires `carrier` (1–100 chars), `tracking_number` (1–150 chars), and optional `estimated_delivery_at` (`YYYY-MM-DD` or ISO-8601 date/time, not in the past) and atomically creates one `shipments` row (`shipped_at = CURRENT_TIMESTAMP`) with `seller_orders.status = 'SHIPPED'` under `FOR UPDATE OF so`. Transitioning `SHIPPED -> DELIVERED` requires an existing `shipments` row (`409 SHIPMENT_REQUIRED` for legacy rows without shipments) and atomically sets `shipments.delivered_at` and `seller_orders.status = 'DELIVERED'`.
 
 AeroRUL does not collect cardholder data, integrate real banking or payment gateways, transfer real funds, calculate taxes, or claim PCI DSS compliance.
 

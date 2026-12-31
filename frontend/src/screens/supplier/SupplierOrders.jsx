@@ -202,6 +202,22 @@ export default function SupplierOrders() {
                       </p>
                     )}
 
+                    {(order.carrier || order.tracking_number) && (
+                      <p className="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-700">
+                        Shipment: <span className="font-semibold">{order.carrier || "Carrier"}</span>
+                        {order.tracking_number && (
+                          <span className="ml-2 mono font-semibold">#{order.tracking_number}</span>
+                        )}
+                      </p>
+                    )}
+
+                    {!order.shipment_id && !order.carrier && !order.shipped_at &&
+                      (order.status === "SHIPPED" || order.status === "DELIVERED") && (
+                        <p className="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
+                          Legacy fulfillment record — no shipment tracking attached.
+                        </p>
+                    )}
+
                     <div className="mt-5 grid grid-cols-2 gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-3">
                       <div>
                         <p className="text-xs text-neutral-500">Placed</p>
