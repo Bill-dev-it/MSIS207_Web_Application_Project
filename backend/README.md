@@ -101,7 +101,7 @@ Incoming HTTP Request
 
 - **Files:** [`suppliers.repository.js`](./src/services/admin/suppliers.repository.js); [`supplier/index.js`](./src/routes/supplier/index.js); [`supplier/orders.controller.js`](./src/controllers/supplier/orders.controller.js)
 - **Supplier Approval Gate:** New suppliers register as `'PENDING'` and receive `403 SUPPLIER_NOT_APPROVED` until Admin promotes them (`PENDING → APPROVED`). `listSuppliers` escapes `%`, `_`, `\` for parameterized `ILIKE ... ESCAPE '\\'`.
-- **Fulfillment Guard (`supplier/orders.controller.js`):** Requires `payment_status === "SUCCEEDED"` (`409 PAYMENT_PENDING` or `409 PAYMENT_CANCELLED` otherwise) and enforces single-step forward transitions: `CONFIRMED → PROCESSING → SHIPPED → DELIVERED`.
+- **Fulfillment & Shipment Guard (`supplier/orders.controller.js`, `supplier/orders.service.js`):** Requires `payment_status === "SUCCEEDED"` (`409 PAYMENT_PENDING` or `409 PAYMENT_CANCELLED` otherwise) and runs under a `BEGIN`/`COMMIT`/`ROLLBACK` transaction with `SELECT ... FOR UPDATE OF so` to enforce single-step forward transitions: `CONFIRMED → PROCESSING` (`COALESCE(processing_at, CURRENT_TIMESTAMP)`), `PROCESSING → SHIPPED` (validates `carrier`, `tracking_number`, optional `estimated_delivery_at`, inserts one `public.shipments` row enforcing unique `seller_order_id` and `(carrier, tracking_number)`), and `SHIPPED → DELIVERED` (requires existing `shipments` row and sets `delivered_at` atomically without overwriting historical timestamps or fabricating legacy shipments).
 
 ### Flow 5 — RUL Prediction & Deterministic Replacement Recommendation
 
