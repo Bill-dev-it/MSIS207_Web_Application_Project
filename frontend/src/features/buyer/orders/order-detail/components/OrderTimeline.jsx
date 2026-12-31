@@ -1,21 +1,74 @@
-export default function OrderTimeline({ status = "CONFIRMED", createdAt }) {
-  const normStatus = String(status || "CONFIRMED").toUpperCase();
+import { summarizeParentOrderFulfillment } from "../orderStatusSummary";
+
+function formatShortTimestamp(value) {
+  if (!value) return null;
+  return new Date(value).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export default function OrderTimeline({ status = "CONFIRMED", createdAt, sellerOrders = [] }) {
+  const hasSellerOrders = Array.isArray(sellerOrders) && sellerOrders.length > 0;
+  const summary = hasSellerOrders ? summarizeParentOrderFulfillment(sellerOrders) : null;
+  const effectiveStatus = summary ? summary.primaryStatus : String(status || "CONFIRMED").toUpperCase();
+  const singleOrder = hasSellerOrders && sellerOrders.length === 1 ? sellerOrders[0] : null;
+  const isMultiSupplier = hasSellerOrders && sellerOrders.length > 1;
+
+  const processingStartedCount = summary
+    ? summary.counts.PROCESSING + summary.counts.SHIPPED + summary.counts.DELIVERED
+    : 0;
 
   const steps = [
-    { id: "CONFIRMED", label: "Order Placed & Confirmed", date: createdAt },
-    { id: "PROCESSING", label: "Supplier processing", date: null },
-    { id: "SHIPPED", label: "Shipped", date: null },
-    { id: "DELIVERED", label: "Delivered", date: null },
+    {
+      id: "CONFIRMED",
+      label: "Order Confirmed",
+      sublabel: "Recorded (not yet dispatched)",
+      dateText: formatShortTimestamp(createdAt),
+    },
+    {
+      id: "PROCESSING",
+      label: "Supplier Processing",
+      sublabel: isMultiSupplier
+        ? `${processingStartedCount} of ${summary.total} suppliers preparing`
+        : "Order preparation",
+      dateText: singleOrder ? formatShortTimestamp(singleOrder.processing_at) : null,
+    },
+    {
+      id: "SHIPPED",
+      label: "Shipment Dispatched",
+      sublabel: isMultiSupplier
+        ? `${summary.dispatchedCount} of ${summary.total} shipments dispatched`
+        : "Carrier & waybill recorded",
+      dateText: singleOrder ? formatShortTimestamp(singleOrder.shipped_at) : null,
+    },
+    {
+      id: "DELIVERED",
+      label: "Delivered",
+      sublabel: isMultiSupplier
+        ? `${summary.deliveredCount} of ${summary.total} consignments delivered`
+        : "Delivery confirmed",
+      dateText: singleOrder ? formatShortTimestamp(singleOrder.delivered_at) : null,
+    },
   ];
 
   const statusOrder = ["CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED"];
-  const currentIdx = statusOrder.indexOf(normStatus) !== -1 ? statusOrder.indexOf(normStatus) : 0;
+  const currentIdx = statusOrder.indexOf(effectiveStatus) !== -1 ? statusOrder.indexOf(effectiveStatus) : 0;
 
   return (
     <section className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-2xs mb-6">
-      <h2 className="text-sm font-bold text-slate-900 mb-6 uppercase tracking-wider text-slate-500">
-        Supplier fulfillment status
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+        <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">
+          Order Fulfillment Progress
+        </h2>
+        {summary?.isMixed && (
+          <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
+            Partial fulfillment across {summary.total} suppliers — see per-supplier shipments below.
+          </p>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 relative">
         {steps.map((step, idx) => {
@@ -45,14 +98,13 @@ export default function OrderTimeline({ status = "CONFIRMED", createdAt }) {
                 {step.label}
               </p>
 
-              {step.date && idx === 0 && (
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {step.sublabel}
+              </p>
+
+              {step.dateText && (
                 <p className="text-[11px] text-slate-400 font-mono mt-0.5">
-                  {new Date(step.date).toLocaleDateString("en-US", {
-                    month: "short",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+                  {step.dateText}
                 </p>
               )}
             </div>

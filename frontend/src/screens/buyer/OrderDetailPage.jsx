@@ -5,15 +5,16 @@ import SupplierShipmentCard from "../../features/buyer/orders/order-detail/compo
 import OrderShippingInformation from "../../features/buyer/orders/order-detail/components/OrderShippingInformation";
 import OrderPaymentInformation from "../../features/buyer/orders/order-detail/components/OrderPaymentInformation";
 import { useOrderDetail } from "../../features/buyer/orders/order-detail/hooks/useOrderDetail";
+import { summarizeParentOrderFulfillment } from "../../features/buyer/orders/order-detail/orderStatusSummary";
 import { formatCurrency } from "../../features/buyer/cart/utils/cartCalculations";
 
 export default function OrderDetailPage() {
   const { orderId } = useParams();
   const { order, loading, error } = useOrderDetail(orderId);
 
-  const sellerStatuses = order?.seller_orders?.map((sellerOrder) => sellerOrder.status) || [];
-  const primaryStatus = ["PROCESSING", "CONFIRMED", "SHIPPED", "DELIVERED"]
-    .find((status) => sellerStatuses.includes(status)) || "CONFIRMED";
+  const sellerOrders = order?.seller_orders || [];
+  const fulfillmentSummary = summarizeParentOrderFulfillment(sellerOrders);
+  const primaryStatus = fulfillmentSummary.primaryStatus;
   const paymentMethod = order?.payment?.payment_method ?? order?.payment_method ?? null;
   const paymentStatus = order?.payment?.status ?? order?.payment_status ?? null;
 
@@ -69,6 +70,11 @@ export default function OrderDetailPage() {
                     {order.order_number}
                   </h1>
                   <OrderStatusBadge status={primaryStatus} />
+                  {fulfillmentSummary.isMixed && (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border border-slate-200 bg-slate-50 text-slate-700">
+                      {fulfillmentSummary.summaryLabel}
+                    </span>
+                  )}
                   <span
                     className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${
                       paymentStatus === "SUCCEEDED"
@@ -122,7 +128,11 @@ export default function OrderDetailPage() {
             </header>
 
             {/* Timeline */}
-            <OrderTimeline status={primaryStatus} createdAt={order.created_at} />
+            <OrderTimeline
+              status={primaryStatus}
+              createdAt={order.created_at}
+              sellerOrders={sellerOrders}
+            />
 
             {/* 2-Column Main Content */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -130,14 +140,16 @@ export default function OrderDetailPage() {
               <div className="lg:col-span-8 space-y-6">
                 <div className="flex items-center justify-between">
                   <h2 className="text-base font-bold text-slate-900">
-                    Consignments by Supplier ({order.seller_orders?.length || 0})
+                    Consignments by Supplier ({sellerOrders.length})
                   </h2>
                 </div>
 
-                {order.seller_orders?.map((sellerOrder) => (
+                {sellerOrders.map((sellerOrder) => (
                   <SupplierShipmentCard
                     key={sellerOrder.seller_order_id}
                     sellerOrder={sellerOrder}
+                    paymentStatus={paymentStatus}
+                    paymentMethod={paymentMethod}
                   />
                 ))}
               </div>

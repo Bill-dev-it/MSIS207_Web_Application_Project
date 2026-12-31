@@ -4,6 +4,10 @@ import PageHeader from "../../components/common/PageHeader";
 import { getSupplierOrderById } from "../../services/supplierOrderService";
 import { SUPPLIER_DEMO_MODE } from "../../features/supplier/api";
 import OrderStatusButton from "../../features/supplier/orders/OrderStatusButton";
+import {
+  hasRecordedShipment,
+  isLegacyOrderWithoutShipment,
+} from "../../features/supplier/orders/shipmentValidation";
 
 function getSupplierPaymentDetail(order) {
   const method = order?.payment_method;
@@ -169,6 +173,76 @@ export default function SupplierOrderDetail() {
                 </div>
               );
             })()}
+
+            {(order.processing_at ||
+              hasRecordedShipment(order) ||
+              isLegacyOrderWithoutShipment(order)) && (
+              <div className="mt-4 rounded-lg border border-neutral-200 bg-white p-4 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-primary-800">
+                    Fulfillment &amp; Shipment Record
+                  </p>
+                  <span className="rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-semibold text-primary-700">
+                    {order.status}
+                  </span>
+                </div>
+
+                {order.processing_at && (
+                  <p className="mt-1 text-xs text-neutral-500">
+                    Processing started: {new Date(order.processing_at).toLocaleString()}
+                  </p>
+                )}
+
+                {hasRecordedShipment(order) && (
+                  <dl className="mt-3 grid gap-3 border-t border-neutral-200 pt-3 sm:grid-cols-2 lg:grid-cols-5 text-xs">
+                    <div>
+                      <dt className="text-neutral-500">Carrier</dt>
+                      <dd className="mt-0.5 font-semibold text-primary-800">
+                        {order.carrier}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-neutral-500">Tracking / Waybill #</dt>
+                      <dd className="mt-0.5 font-semibold mono text-primary-800">
+                        {order.tracking_number || "Not provided"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-neutral-500">Dispatched</dt>
+                      <dd className="mt-0.5 font-medium text-primary-800">
+                        {order.shipped_at
+                          ? new Date(order.shipped_at).toLocaleString()
+                          : "Not recorded"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-neutral-500">Estimated Delivery</dt>
+                      <dd className="mt-0.5 font-medium text-primary-800">
+                        {order.estimated_delivery_at
+                          ? new Date(order.estimated_delivery_at).toLocaleDateString()
+                          : "Not specified"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-neutral-500">Delivered</dt>
+                      <dd className="mt-0.5 font-medium text-primary-800">
+                        {order.delivered_at
+                          ? new Date(order.delivered_at).toLocaleString()
+                          : order.status === "DELIVERED"
+                          ? "Not recorded"
+                          : "Pending delivery confirmation"}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+
+                {isLegacyOrderWithoutShipment(order) && (
+                  <p className="mt-2 text-xs text-amber-900">
+                    Legacy fulfillment status recorded without carrier or tracking details.
+                  </p>
+                )}
+              </div>
+            )}
 
             <h3 className="mt-8 text-lg font-semibold">
               Order Items

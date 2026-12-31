@@ -12,7 +12,7 @@ export async function getSupplierOrderById(id) {
   return demoOrders.find((order) => String(order.seller_order_id) === String(id)) || null;
 }
 
-export async function updateSupplierOrderStatus(id, status) {
+export async function updateSupplierOrderStatus(id, status, shipment = null) {
   if (SUPPLIER_DEMO_MODE) return null;
-  return advanceOrderStatus(id, status);
+  return advanceOrderStatus(id, status, shipment);
 }

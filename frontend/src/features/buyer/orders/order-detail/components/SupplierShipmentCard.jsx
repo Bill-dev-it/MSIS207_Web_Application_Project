@@ -1,15 +1,54 @@
 import OrderStatusBadge from "../../components/OrderStatusBadge";
 import { formatCurrency } from "../../../cart/utils/cartCalculations";
+import { getShipmentViewModel } from "../orderStatusSummary";
 
-export default function SupplierShipmentCard({ sellerOrder }) {
+function getPaymentLabel(paymentMethod, paymentStatus) {
+  if (paymentMethod === "BANK_TRANSFER" && paymentStatus === "PENDING") {
+    return {
+      text: "Payment: Awaiting Confirmation",
+      className: "bg-amber-50 text-amber-900 border-amber-300",
+    };
+  }
+  if (paymentStatus === "SUCCEEDED") {
+    return {
+      text: paymentMethod === "SIMULATION" ? "Payment: Simulated (Succeeded)" : "Payment: Confirmed",
+      className: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    };
+  }
+  if (paymentStatus === "CANCELLED") {
+    return {
+      text: "Payment: Cancelled",
+      className: "bg-rose-50 text-rose-800 border-rose-200",
+    };
+  }
+  if (paymentStatus) {
+    return {
+      text: `Payment: ${paymentStatus}`,
+      className: "bg-slate-100 text-slate-700 border-slate-200",
+    };
+  }
+  return null;
+}
+
+export default function SupplierShipmentCard({
+  sellerOrder,
+  paymentStatus = null,
+  paymentMethod = null,
+}) {
   const {
     supplier_name_snapshot,
     status,
     subtotal,
     carrier,
     tracking_number,
+    shipped_at,
+    estimated_delivery_at,
+    delivered_at,
     items = [],
   } = sellerOrder;
+
+  const shipmentView = getShipmentViewModel(sellerOrder);
+  const paymentBadge = getPaymentLabel(paymentMethod, paymentStatus);
 
   return (
     <article className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-2xs space-y-4">
@@ -23,25 +62,87 @@ export default function SupplierShipmentCard({ sellerOrder }) {
             <h3 className="text-sm font-bold text-slate-900">
               {supplier_name_snapshot}
             </h3>
-            <p className="text-[11px] text-slate-500">Supplier</p>
+            <p className="text-[11px] text-slate-500">Supplier Consignment</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <OrderStatusBadge status={status} />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-medium text-slate-500">Fulfillment:</span>
+            <OrderStatusBadge status={status} />
+          </div>
+          {paymentBadge && (
+            <span
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${paymentBadge.className}`}
+            >
+              {paymentBadge.text}
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Tracking Banner if available */}
-      {tracking_number && (
-        <div className="p-3 bg-purple-50/70 border border-purple-200 rounded-xl flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2">
-            <span className="text-purple-700 font-bold">📦 Carrier Dispatch:</span>
-            <span className="font-semibold text-slate-800">{carrier}</span>
+      {/* Shipment & Dispatch Status Section */}
+      {shipmentView.hasShipment ? (
+        <div className="p-4 bg-purple-50/60 border border-purple-200 rounded-xl space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-purple-800 font-bold">
+              {shipmentView.isDelivered ? "Shipment Delivered" : "Shipment Dispatched"}
+            </span>
+            {tracking_number && (
+              <span className="font-mono font-bold text-purple-900 bg-white px-2.5 py-0.5 rounded-md border border-purple-200">
+                Waybill # {tracking_number}
+              </span>
+            )}
           </div>
-          <div className="font-mono font-bold text-purple-800">
-            Waybill # {tracking_number}
-          </div>
+
+          <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-1 border-t border-purple-200/70">
+            <div>
+              <dt className="text-[11px] text-slate-500">Carrier</dt>
+              <dd className="font-semibold text-slate-900 mt-0.5">
+                {carrier || "Not provided"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-slate-500">Tracking Number</dt>
+              <dd className="font-mono font-semibold text-slate-900 mt-0.5">
+                {tracking_number || "Not provided"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-slate-500">Shipment Date</dt>
+              <dd className="font-medium text-slate-800 mt-0.5">
+                {shipped_at ? new Date(shipped_at).toLocaleString() : "Not recorded"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-slate-500">Estimated Delivery</dt>
+              <dd className="font-medium text-slate-800 mt-0.5">
+                {estimated_delivery_at
+                  ? new Date(estimated_delivery_at).toLocaleDateString()
+                  : "Not specified"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-slate-500">Actual Delivery</dt>
+              <dd className="font-medium text-slate-800 mt-0.5">
+                {delivered_at
+                  ? new Date(delivered_at).toLocaleString()
+                  : shipmentView.isDelivered
+                  ? "Not recorded"
+                  : "In transit"}
+              </dd>
+            </div>
+          </dl>
+        </div>
+      ) : shipmentView.isLegacyWithoutShipment ? (
+        <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
+          Fulfillment status is <span className="font-semibold text-slate-800">{shipmentView.status}</span> (legacy order record — no carrier or tracking details were recorded).
+        </div>
+      ) : (
+        <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
+          {shipmentView.status === "PROCESSING"
+            ? "Supplier Processing — order is being prepared. Shipment dispatch details will appear once handed over to a carrier."
+            : "Order Confirmed — recorded and awaiting supplier processing and shipment dispatch."}
         </div>
       )}
 

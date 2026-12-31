@@ -12,7 +12,7 @@ The Supplier portal connects **React 18 (Vercel)** $\to$ **Express 5 (Render)** 
 | **2. Company & Supplier Approval** | Registration atomically creates `companies`, `users`, and a **`PENDING`** `suppliers` row. Frontend `SupplierApprovalGate` probes `GET /api/v1/supplier/overview`; Admin approval (`PENDING -> APPROVED`) unlocks the workspace. |
 | **3. Seller Listings (`seller_listings`)** | Create and edit supplier offers referencing existing active catalog products (`products.is_active = TRUE`): `product_id`, `seller_sku`, `condition`, USD `price`, `stock_quantity`, `lead_time_days`, and `status` (`DRAFT` \| `ACTIVE` \| `HIDDEN`). |
 | **4. Inventory & Offer Management** | Summarize stock levels on `seller_listings` (`in_stock` > 5, `low_stock` 1–5, `out_of_stock` = 0), update `stock_quantity` via `PATCH /inventory/:listingId`, or soft-hide listings (`DELETE /listings/:listingId` sets `status = 'HIDDEN'`). |
-| **5. Order Processing & Fulfillment** | View incoming `seller_orders` with snapshotted `order_items`, `buyer_name`, totals, and linked `payments` state; advance fulfillment strictly one step (`CONFIRMED -> PROCESSING -> SHIPPED -> DELIVERED`) once payment is `SUCCEEDED`. |
+| **5. Order Processing & Fulfillment** | View incoming `seller_orders` with snapshotted `order_items`, `buyer_name`, totals, linked `payments` state, and saved `shipments` details; advance fulfillment strictly one step (`CONFIRMED -> PROCESSING -> SHIPPED -> DELIVERED`) once payment is `SUCCEEDED`, creating a `shipments` row on `SHIPPED` and recording `delivered_at` on `DELIVERED`. |
 | **6. Overview & Operational Touchpoints** | `SupplierHome` (`GET /overview`) summarizes listing visibility/stock and order progression counters; all mutations persist in Neon PostgreSQL under Admin oversight (supplier approval & bank-transfer reconciliation). |
 
 > [!NOTE]
@@ -46,7 +46,7 @@ frontend/src/
     overview/                     # OverviewCards + overviewApi
     listings/                     # listingApi, listingValidation, ProductSelector, HideListingButton
     inventory/                    # inventoryApi, StockEditor
-    orders/                       # orderApi, OrderStatusButton
+    orders/                       # orderApi, OrderStatusButton, shipmentValidation
   services/                       # supplierService.js, supplierOrderService.js
   screens/supplier/               # SupplierHome, SupplierListings, SupplierListingForm, SupplierInventory, SupplierOrders*
 ```
@@ -81,16 +81,19 @@ All mutations (`POST`, `PATCH`, `DELETE`) require `X-AeroRUL-Request: 1` and mat
 | | `PATCH` | `/inventory/:listingId` | Update `stock_quantity` (`0..2147483647`; single-field JSON body required) |
 | **Orders** | `GET` | `/orders` | List owned `seller_orders` with `order_items` snapshots & payment status |
 | | `GET` | `/orders/:sellerOrderId` | Retrieve one owned `seller_order` with line items and totals |
-| | `PATCH` | `/orders/:sellerOrderId/status` | Advance fulfillment one step (`PROCESSING`, `SHIPPED`, `DELIVERED`) |
+| | `PATCH` | `/orders/:sellerOrderId/status` | Advance fulfillment one step (`PROCESSING`, `SHIPPED` with `carrier`/`tracking_number`/optional `estimated_delivery_at`, `DELIVERED`) |
 
 ---
 
 ## 4. Validation, Approval & Fulfillment Rules
 
 - **Listing Validation (`listings.controller.js`):** Strict allowlist (`product_id`, `seller_sku` 1–100 chars unique per supplier $\to$ `409 DUPLICATE_SKU`, `condition`: `NEW|USED|REFURBISHED`, `price`: `^(0|[1-9]\d{0,15})(\.\d{1,2})?$`, `stock_quantity` & `lead_time_days`: INT `0..2147483647`, `status`: `DRAFT|ACTIVE|HIDDEN`).
-- **Payment-Gated Fulfillment (`orders.controller.js`, `orders.service.js`):**
+- **Payment-Gated Fulfillment & Transactional Shipment Workflow (`orders.controller.js`, `orders.service.js`):**
   1. Linked `payments.status` **must** be `'SUCCEEDED'` (`PENDING` returns `409 PAYMENT_PENDING`; `CANCELLED` returns `409 PAYMENT_CANCELLED`).
-  2. Transitions advance strictly one step forward (`CONFIRMED -> PROCESSING -> SHIPPED -> DELIVERED`, recording `processing_at` on `PROCESSING`) using conditional `UPDATE ... WHERE so.status = $3 AND p.status = 'SUCCEEDED'` (`409 ORDER_CHANGED` on race). No separate `/shipment` endpoint exists.
+  2. Transitions advance strictly one step forward (`CONFIRMED -> PROCESSING -> SHIPPED -> DELIVERED`) inside a PostgreSQL transaction using `SELECT ... FOR UPDATE OF so` to prevent concurrent state races and duplicate shipments.
+  3. **`CONFIRMED -> PROCESSING`:** Sets `processing_at = COALESCE(processing_at, CURRENT_TIMESTAMP)` without overwriting historical timestamps.
+  4. **`PROCESSING -> SHIPPED`:** Requires strict allowlisted shipment fields: `carrier` (trimmed 1–100 chars, no control chars), `tracking_number` (trimmed 1–150 chars, no control chars), and optional `estimated_delivery_at` (`YYYY-MM-DD` or ISO-8601 date/time, not in the past). Atomically inserts one row into `public.shipments` (`shipped_at = CURRENT_TIMESTAMP`, enforcing `seller_order_id UNIQUE` $\to$ `409 SHIPMENT_ALREADY_EXISTS` and `(carrier, tracking_number) UNIQUE` $\to$ `409 DUPLICATE_TRACKING_NUMBER`) and updates `seller_orders.status = 'SHIPPED'` in the same transaction.
+  5. **`SHIPPED -> DELIVERED`:** Requires an existing `shipments` row (legacy `SHIPPED` orders without shipments return `409 SHIPMENT_REQUIRED` without fabricating shipment data) and atomically sets `shipments.delivered_at = COALESCE(delivered_at, CURRENT_TIMESTAMP)` and `seller_orders.status = 'DELIVERED'` in one transaction. No separate `/shipment` endpoint exists.
 
 ---
 

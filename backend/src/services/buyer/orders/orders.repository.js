@@ -49,16 +49,16 @@ async function getBuyerOrders({ companyId, status, search, page, limit }) {
   `, listValues);
   const total = totalResult.rows[0].total;
 
-  // Multi-seller orders report the earliest active stage as primary_status:
-  // PROCESSING -> CONFIRMED -> SHIPPED -> DELIVERED (defaulting to CONFIRMED).
+  // Multi-seller orders report the earliest stage as primary_status:
+  // CONFIRMED -> PROCESSING -> SHIPPED -> DELIVERED (defaulting to CONFIRMED).
   const ordersResult = await pool.query(`
     SELECT o.order_id, o.order_number, o.purchase_reference, o.created_at,
            o.grand_total, o.currency,
            p.payment_method, p.status AS payment_status, p.paid_at,
            COALESCE(
              (SELECT CASE
-               WHEN BOOL_OR(status = 'PROCESSING') THEN 'PROCESSING'
                WHEN BOOL_OR(status = 'CONFIRMED') THEN 'CONFIRMED'
+               WHEN BOOL_OR(status = 'PROCESSING') THEN 'PROCESSING'
                WHEN BOOL_OR(status = 'SHIPPED') THEN 'SHIPPED'
                ELSE 'DELIVERED'
              END FROM seller_orders WHERE order_id = o.order_id),
